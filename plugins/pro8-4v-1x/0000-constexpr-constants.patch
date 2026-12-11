@@ -1,0 +1,167 @@
+--- a/dsp/p800_engine.cpp
++++ b/dsp/p800_engine.cpp
+@@ -30,31 +30,31 @@
+ static inline double flush_later(double x) { return flush_denorm(x); }
+ #endif
+ // exp attack = RC charge toward 1.2 cut at 1.0 (measured t10/t50/t90 = 0.15/0.67/1.92 s at 40960 slow)
+-static double EXP_ATT_TARGET = 1.2, EXP_ATT_TAU = 0.66;
++static constexpr double EXP_ATT_TARGET = 1.2, EXP_ATT_TAU = 0.66;
+ // exp decay/release = RC fall toward 5 % below the end level, cut there (t-6/t-20 dB ratio 3.0 as measured)
+-static double EXP_FALL_UNDER = 0.05, EXP_FALL_TAU = 0.46;
++static constexpr double EXP_FALL_UNDER = 0.05, EXP_FALL_TAU = 0.46;
+ // CAL: constants fitted by tools/cmp_*.py against the recordings
+-static double SYNC_DELTA = 0.14, SYNC_TIME = 0.0, SYNC_TAU = 0.0;   // phase A restarts at after a sync reset (negative of this)
+-static double OUT_LP_HZ = 17000.0, OUT_LP2_HZ = 41000.0, OUT_LP2_Q = 1.2;    // output rolloff (m_osc_full saw, 13 notes); 11 kHz with the black-box filter, 13.5 kHz with the grey-box V3320
+-static double A_DETUNE = 0.0;   // cents, osc A vs B (calibration aid)
+-static double PW_CV_HZ = 14.0;   // LFO -> PW depth falls with rate like a one-pole at ~14 Hz (m_mod_full PWM grid)
+-static double FENV_T = 1.07;     // filter env segments 7 % longer than the VCA's (pitch-exact poly-mod env takes, A/D fast+slow)
+-static double RES_SCALE = 1.0;   // overall resonance loop gain (calibration)
+-static double TUNE_C = 0.0;      // master tune in cents (SETTINGS: A = 440 Hz -> 0)
+-static double VINTAGE_X = 0.0;   // 0..1: VINTAGE above 50 % - random per-note detune (sigma 3 c), cutoff scatter (3 %), drift x3
+-static double VINTAGE = 0.0;     // 1: per-voice VCO tuning and scale compression as measured on the unit     // share of the resonance compensation gain seen by the input stage
++static constexpr double SYNC_DELTA = 0.14, SYNC_TIME = 0.0, SYNC_TAU = 0.0;   // phase A restarts at after a sync reset (negative of this)
++static constexpr double OUT_LP_HZ = 17000.0, OUT_LP2_HZ = 41000.0, OUT_LP2_Q = 1.2;    // output rolloff (m_osc_full saw, 13 notes); 11 kHz with the black-box filter, 13.5 kHz with the grey-box V3320
++static constexpr double A_DETUNE = 0.0;   // cents, osc A vs B (calibration aid)
++static constexpr double PW_CV_HZ = 14.0;   // LFO -> PW depth falls with rate like a one-pole at ~14 Hz (m_mod_full PWM grid)
++static constexpr double FENV_T = 1.07;     // filter env segments 7 % longer than the VCA's (pitch-exact poly-mod env takes, A/D fast+slow)
++static constexpr double RES_SCALE = 1.0;   // overall resonance loop gain (calibration)
++static constexpr double TUNE_C = 0.0;      // master tune in cents (SETTINGS: A = 440 Hz -> 0)
++static constexpr double VINTAGE_X = 0.0;   // 0..1: VINTAGE above 50 % - random per-note detune (sigma 3 c), cutoff scatter (3 %), drift x3
++static constexpr double VINTAGE = 0.0;     // 1: per-voice VCO tuning and scale compression as measured on the unit     // share of the resonance compensation gain seen by the input stage
+        // in-loop odd-order softness (distortion growing with resonance)
+-static double OSC_HF_FC = 40000, OSC_HF_SLOPE = 0.0;   // off: it only compensated the VCF ceiling / res-0 errors fixed later   // VCO top-end loss above C5 (fc at C5, octaves of fc per octave of pitch)
+-static double TRI_DLY = 0.0, SQR_DLY = 0.0, EDGE_DLY = 4e-6;   // s, shaper delays vs the saw core
+-static double TRI_SKEW = 1.0;    // scale of the pitch-dependent triangle skew below
++static constexpr double OSC_HF_FC = 40000, OSC_HF_SLOPE = 0.0;   // off: it only compensated the VCF ceiling / res-0 errors fixed later   // VCO top-end loss above C5 (fc at C5, octaves of fc per octave of pitch)
++static constexpr double TRI_DLY = 0.0, SQR_DLY = 0.0, EDGE_DLY = 4e-6;   // s, shaper delays vs the saw core
++static constexpr double TRI_SKEW = 1.0;    // scale of the pitch-dependent triangle skew below
+ // triangle trough at 0.5+skew; the skew grows with pitch (fitted to the even harmonics of m_osc_full C1..C6)
+ static const Pt TRI_SKEW_T[] = {{24, 0.0014}, {36, 0.0020}, {48, 0.0030}, {60, 0.0031}, {72, 0.0035}, {84, 0.0030}, {96, 0.0030}};
+ static inline double tri_skew(double fhz) { return TRI_SKEW * interp(TRI_SKEW_T, 69.0 + 12.0 * p800math::log2(std::max(fhz, 1.0) / 440.0)); }
+ static const double TRI_AMP = 1.39, SQR_AMP = 0.82, NOISE_FULL = 0.365;
+-static double VCA_RING_F = 1.2, VCA_RING_Q = 0.5, VCA_RING_K = -0.07;   // fitted on 12 decay/release takes: tail level error 7.4 -> 3.5 dB
+-static double NOISE_LP_HZ = 40000.0;   // noise source: flat (its 11 kHz limit only made up for the black-box filter; grid cut 104: 3.4 -> 1.5 dB)
+-static double VOICE_NOISE = 2.2e-3;   // calibrated: gated hiss 2-20 kHz within 1 dB of the unit
+-static double CIRCUIT_NOISE = 3e-4;   // per-voice input noise; starts self-oscillation like the analog circuit
++static constexpr double VCA_RING_F = 1.2, VCA_RING_Q = 0.5, VCA_RING_K = -0.07;   // fitted on 12 decay/release takes: tail level error 7.4 -> 3.5 dB
++static constexpr double NOISE_LP_HZ = 40000.0;   // noise source: flat (its 11 kHz limit only made up for the black-box filter; grid cut 104: 3.4 -> 1.5 dB)
++static constexpr double VOICE_NOISE = 2.2e-3;   // calibrated: gated hiss 2-20 kHz within 1 dB of the unit
++static constexpr double CIRCUIT_NOISE = 3e-4;   // per-voice input noise; starts self-oscillation like the analog circuit
+ 
+ static inline double polyblep(double t, double dt) {
+     if (t < dt) { double x = t / dt; return x + x - x * x - 1.0; }
+@@ -74,7 +74,7 @@
+ // cutoff knob -> fc: fitted table (MIDI 16..120), the old measured law outside, joined smoothly
+ // cutoff knob -> linear fc before the filter's high-frequency compression (filt_warp); anchored on the resonant peaks
+ // of m_filter_full (res 120, 21:41) and the self-oscillation of m_env_full (filter env sustain sweep)
+-static double GB_KNOB0 = 70;   // CAL table value at cutoff knob 0 (A-51 factory: -38.9 -> -25.8 dB, unit -24.5; Starsky A-17: -5 -> -1 dB)
++static constexpr double GB_KNOB0 = 70;   // CAL table value at cutoff knob 0 (A-51 factory: -38.9 -> -25.8 dB, unit -24.5; Starsky A-17: -5 -> -1 dB)
+ static double cutoff_hz_tab(double v, const double* T) {
+     double m = v * 127.0 / 65535.0;
+     if (m <= 16 && GB_KNOB0 > 0) return p800math::exp(p800math::log(GB_KNOB0) + m / 16.0 * (p800math::log(T[0]) - p800math::log(GB_KNOB0)));   // bottom of the knob (CAL)
+@@ -85,50 +85,50 @@
+ }
+ // low resonance: the spectrum-fitted table (m_filter_full); high resonance: the peak-anchored table + HF compression
+ // grey-box V3320 constants (CAL marks values fitted on recordings; the rest come from the circuit)
+-static double GB_R = 1.0;              // OUT2 branch weight against OUT4 at DC: passband-neutral (QCOMP; unit: bass flat/+1 dB with
++static constexpr double GB_R = 1.0;              // OUT2 branch weight against OUT4 at DC: passband-neutral (QCOMP; unit: bass flat/+1 dB with
+                                        // resonance); 92k/74k current ratio 1.243 x the level difference of the two stages between them
+-static double GB_RHF = 0.70;           // OUT2 weight above GB_RQ*wc: the OUT2 node (gain-cell output, cap node) is loaded by its 74k
+-static double GB_RQ = 0.30;            // shelf corner / wc   (absolute grid fit incl. bass level: 1.61 dB; constant weight 2.51 dB)
+-static double GB_C1_HZ = 1.6;          // C1 2.2 uF into the resonance input with 74k||92k + 3.6k
+-static double GB_WC_SCALE = 1.13;      // pole frequency / FILT_FC_PK (grid fit, +-3 % over cut 24..88); peak = 0.538 wc = 0.608 x table
+-static double GB_LEAK_HZ = 0.5;        // gain-cell output impedance (~1 Mohm, V3320 datasheet) leaks each pole capacitor: fixed in Hz, so the
++static constexpr double GB_RHF = 0.70;           // OUT2 weight above GB_RQ*wc: the OUT2 node (gain-cell output, cap node) is loaded by its 74k
++static constexpr double GB_RQ = 0.30;            // shelf corner / wc   (absolute grid fit incl. bass level: 1.61 dB; constant weight 2.51 dB)
++static constexpr double GB_C1_HZ = 1.6;          // C1 2.2 uF into the resonance input with 74k||92k + 3.6k
++static constexpr double GB_WC_SCALE = 1.13;      // pole frequency / FILT_FC_PK (grid fit, +-3 % over cut 24..88); peak = 0.538 wc = 0.608 x table
++static constexpr double GB_LEAK_HZ = 0.5;        // gain-cell output impedance (~1 Mohm, V3320 datasheet) leaks each pole capacitor: fixed in Hz, so the
+                                        // loop loses gain at low cutoffs (unit: self-oscillation from CC 113 at 80 Hz, CC 100 at 1.4 kHz; fit 1.7 %)
+-static double GB_KSLOPE = 0.015;      // CAL loop gain ~ (wc / 1 kHz)^KSLOPE (gain-cell current gain vs control voltage); with leak 0.5 Hz: self-oscillation onset 80 Hz..12 kHz within 0.7 CC of the unit (was -7.5 at 80 Hz, -5 at 12 kHz)
++static constexpr double GB_KSLOPE = 0.015;      // CAL loop gain ~ (wc / 1 kHz)^KSLOPE (gain-cell current gain vs control voltage); with leak 0.5 Hz: self-oscillation onset 80 Hz..12 kHz within 0.7 CC of the unit (was -7.5 at 80 Hz, -5 at 12 kHz)
+ // CV paths (Behringer main board: 74HC4051 -> 10 nF hold -> TL064 -> 2k2 / 100 nF; Maffez voice trace: FSLEW 100k / 150 nF
+ // bridged by antiparallel diodes D16 on the filter CV, then FSUM with poly-mod and ext CV)
+-static double CV_RC_HZ = 723.4;        // 1 / (2 pi 2.2k 100n)
+-static double FSLEW_TAU = 0.015;       // 100k x 150 nF
+-static double FSLEW_OCT = 1.0;         // CAL diode threshold in octaves of filter CV (m_env_full filt_*: 99 c rms without the slew, 94 c with it)
+-static double GB_WC_MIN = 39.4, GB_WC_MAX = 36000.0;   // filter CV range of the unit: self-oscillation 21.2 Hz .. 20.45 kHz (m_fenv)
++static constexpr double CV_RC_HZ = 723.4;        // 1 / (2 pi 2.2k 100n)
++static constexpr double FSLEW_TAU = 0.015;       // 100k x 150 nF
++static constexpr double FSLEW_OCT = 1.0;         // CAL diode threshold in octaves of filter CV (m_env_full filt_*: 99 c rms without the slew, 94 c with it)
++static constexpr double GB_WC_MIN = 39.4, GB_WC_MAX = 36000.0;   // filter CV range of the unit: self-oscillation 21.2 Hz .. 20.45 kHz (m_fenv)
+ // V3320 exponential converter error at high control current: pole frequency compresses above ~10 kHz, as a function of
+ // frequency (so knob and envelope bend alike; m_greybox peaks + m_fenv env amounts)
+-static double GB_WARP_F = 35000.0;
+-[[maybe_unused]] static double GB_WARP_N = 3.0;   // search on m_fenv env amounts with the knob peaks held: rms ~20 c (was +370 c at amount 49152)
++static constexpr double GB_WARP_F = 35000.0;
++[[maybe_unused]] static constexpr double GB_WARP_N = 3.0;   // search on m_fenv env amounts with the knob peaks held: rms ~20 c (was +370 c at amount 49152)
+ // VCO mixer (Maffez trace): each VCO's selected waves sum into 560 ohm, 47 uF coupling (~6 Hz), V13700 level OTA whose input
+ // sees tens of mV (saw 10 Vpp via 165k: +-17 mV against 2 VT = 52 mV) -> tanh(MIX_OTA_K x)/MIX_OTA_K per unit of saw amplitude
+-static double MIX_HP_HZ = 6.0, MIX_OTA_K = 0.1;   // OTA input practically linear: any visible tanh worsened the m_osc_full waves (0.48 -> 0.65 dB at 0.33)
++static constexpr double MIX_HP_HZ = 6.0, MIX_OTA_K = 0.1;   // OTA input practically linear: any visible tanh worsened the m_osc_full waves (0.48 -> 0.65 dB at 0.33)
+ // VCO floor: the 3340 goes far below audio (Starsky scan: oscillators at 16 and ~10 Hz at C1); the old 27.5 Hz clamp cut them
+-static double VCO_MIN_HZ = 5.0;
+-static double DRIFT_TAU = 90.0, DRIFT_C = 0.25;
+-static double OSC_SPREAD = 1.0;   // user control: x the measured per-oscillator tuning spread and drift (app: ROZRZUT OSC)
++static constexpr double VCO_MIN_HZ = 5.0;
++static constexpr double DRIFT_TAU = 90.0, DRIFT_C = 0.25;
++static constexpr double OSC_SPREAD = 1.0;   // user control: x the measured per-oscillator tuning spread and drift (app: ROZRZUT OSC)
+ // AMP CV slew like FSLEW: RC (ASLEW_TAU) bridged by diodes (ASLEW_V of full CV): big moves pass, the last ASLEW_V creeps in/out
+ // (m_env_full fast decays: below -20 dB the unit falls ~20 dB per 70 ms, a plain RC-free CV dropped to zero)
+-static double AMP_ATT_START = -0.02;    // CAL amp attack start level (all amp env takes: 3.11 dB at -0.045, 3.07 at -0.02, 3.12 at 0)
+-static double ASLEW_TAU = 0.03, ASLEW_V = 0.06;   // m_env_full amp (all 170 takes): 3.77 -> 3.11 dB   // s, cents
+-static double GB_RES_VT = 4.5;         // CAL resonance OTA input scale (joint fit 25.11: nlgrid + test 4 + lock + sweeps + IMD, score 5.83 -> 5.44)
+-static double GB_IN_POL = -1.0;        // which side the IN1 cell cuts off (+1 positive peaks, -1 negative)
+-static double GB_IN_VS = 2.6;          // CAL IN1 cell IREF in signal units (m_greybox A+B fifth: 2nd and 3rd order IMD within +-2 dB at all levels, knee 0.3)
+-static double GB_STG2 = 16.0;          // CAL cell limit of stages 2-4 (joint fit; mild)
+-static double GB_STG_E = 0.3;           // knee of the one-sided stage cells
+-static double GB_STG_ONE = 0.0;         // stage cell limits one-sided (V3320 current-mode cells): 0 = symmetric tanh, +-1 = cut-off side
+-static double GB_STG_VS = 6.0;          // CAL stage-1 cell limit (m_lock: entrainment range by the 2nd harmonic 62/152/356 c vs 58/146/380 c on the unit)
+-static double GB_OUT = 1.0;            // output level of OUT4 relative to the old structure
++static constexpr double AMP_ATT_START = -0.02;    // CAL amp attack start level (all amp env takes: 3.11 dB at -0.045, 3.07 at -0.02, 3.12 at 0)
++static constexpr double ASLEW_TAU = 0.03, ASLEW_V = 0.06;   // m_env_full amp (all 170 takes): 3.77 -> 3.11 dB   // s, cents
++static constexpr double GB_RES_VT = 4.5;         // CAL resonance OTA input scale (joint fit 25.11: nlgrid + test 4 + lock + sweeps + IMD, score 5.83 -> 5.44)
++static constexpr double GB_IN_POL = -1.0;        // which side the IN1 cell cuts off (+1 positive peaks, -1 negative)
++static constexpr double GB_IN_VS = 2.6;          // CAL IN1 cell IREF in signal units (m_greybox A+B fifth: 2nd and 3rd order IMD within +-2 dB at all levels, knee 0.3)
++static constexpr double GB_STG2 = 16.0;          // CAL cell limit of stages 2-4 (joint fit; mild)
++static constexpr double GB_STG_E = 0.3;           // knee of the one-sided stage cells
++static constexpr double GB_STG_ONE = 0.0;         // stage cell limits one-sided (V3320 current-mode cells): 0 = symmetric tanh, +-1 = cut-off side
++static constexpr double GB_STG_VS = 6.0;          // CAL stage-1 cell limit (m_lock: entrainment range by the 2nd harmonic 62/152/356 c vs 58/146/380 c on the unit)
++static constexpr double GB_OUT = 1.0;            // output level of OUT4 relative to the old structure
+ // pole-frequency mapping (knob -> CV law): anchored on the 8 self-oscillation peaks of m_greybox (peak = 0.538 wc, wc = 1.13 x table)
+ static const double GB_FC_RAW[14] = {135.6, 197.6, 288.1, 422.1, 618.2, 906.0, 1326.8, 1942.1, 2861.4, 4234.0, 6291.0, 9473.6, 15644.4, 26018.3};   // peaks-anchored (with compression baked in)
+ static const Pt GB_RES_K[] = {{0, 0.21}, {8256, 0.54}, {16513, 0.88}, {24769, 1.12}, {33026, 1.45}, {41282, 1.74}, {49538, 1.99}, {57795, 2.26}, {65535, 2.51}};   // grid fit (cut 24, 56) x1.038 so the onset falls on the m_greybox sweep thresholds; slope continued
+ // V3320 gain cell, current mode: IOUT = (IREF - IIN) A; the cell cuts off as the input current approaches +IREF (one side only).
+ // Smooth one-sided limit in signal units: R = IREF, e = knee softness; small signals pass with gain 1.
+-static double GB_CELL_E = 0.4;
++static constexpr double GB_CELL_E = 0.4;
+ static inline double cell(double x, double R, double e = -1) {
+     if (e < 0) e = GB_CELL_E;
+     double z = 1.0 - x / R, e2 = e * e;
+@@ -141,13 +141,13 @@
+ }
+ // pulse: low from the saw reset to the edge, high after it. High time goes monotonically from ~92 % (PW 0) through
+ // 50 % to ~7.5 % (PW max) (first waveform test); the harmonic fit (PW_DUTY) only gives |d - 0.5|.
+-static double PW_MONO = 1.0;   // high time falls monotonically with PW (m_osc_full: PW 30 -> 72 % high, PW 80 -> 39 % high)
++static constexpr double PW_MONO = 1.0;   // high time falls monotonically with PW (m_osc_full: PW 30 -> 72 % high, PW 80 -> 39 % high)
+ static inline double pw_edge(double v) { (void)PW_MONO; return 1.0 - interp(PW_HIGH, v); }   // low until the edge, high after
+ // Poly-mod osc B source (measured with B slowed to 10.6 Hz, tools/m_pmod.py): saw or tri selected -> a DC part plus
+ // the B triangle core; pulse -> 0..max square. Values = octaves at amount max; amount law (v/65535)^1.25.
+-static double PMF_DC = 2.03, PMF_AC = 0.56, PMF_SQ = 0.69;   // -> cutoff
+-static double PMA_DC = 0.697, PMA_AC = 0.24, PMA_SQ = 0.241;   // -> freq A (pulse part not measured, assumed half)
+-static double PM_TRI = 1.03;   // triangle source slightly stronger than saw (m_mod_full)
++static constexpr double PMF_DC = 2.03, PMF_AC = 0.56, PMF_SQ = 0.69;   // -> cutoff
++static constexpr double PMA_DC = 0.697, PMA_AC = 0.24, PMA_SQ = 0.241;   // -> freq A (pulse part not measured, assumed half)
++static constexpr double PM_TRI = 1.03;   // triangle source slightly stronger than saw (m_mod_full)
+ static inline double pm_src(const Patch& P, double ph, double duty, double dc, double ac, double sq) {
+     // selected B waves are AVERAGED (m_mod_full: saw+pulse gives less than saw alone)
+     // weighted: saw/tri 1.5, pulse 1.0 (fits saw+pulse and tri+pulse on freq A and filter)
+@@ -322,7 +322,7 @@
+ }
+ 
+ // knob -> pitch offset in cents for the oscillator frequency modes (0 Free, 1 Semi, 2 Oct, 3 FiHD -> Free)
+-static double FREE_OFFSET = 1.0;   // scale of the correction below
++static constexpr double FREE_OFFSET = 1.0;   // scale of the correction below
+ // cents added to the Free table (14:18 session), fitted on the sync survey (reset-to-edge times and harmonic fits, 246 takes)
+ static const Pt FREE_CORR[] = {{0, -14.0}, {65535, -14.0}};   // a knob-dependent fit (+8..-15 c) was worse on the 246 takes (3.66 vs 3.53 dB): error depends on note too -> refit from m_sync_fine
+ static double freq_cents(int mode, double v) {

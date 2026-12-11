@@ -1,0 +1,76 @@
+--- a/dsp/p800_engine.h
++++ b/dsp/p800_engine.h
+@@ -16,6 +16,15 @@
+ namespace p800 {
+ 
+ constexpr int NV_HW = 8;
++// The fixed CPU-saving build: four voices and 1x oversampling, chosen at compile time.
++#ifndef PRO8_FIXED_VOICES
++#define PRO8_FIXED_VOICES 4
++#endif
++#ifndef PRO8_FIXED_1X
++#define PRO8_FIXED_1X 1
++#endif
++// Fixed build: the internal rate is a compile-time constant, not a member.
++constexpr bool kOneX = PRO8_FIXED_1X != 0;
+ #ifdef PRO8_SP16
+ constexpr int NV = NV_HW;
+ #else
+@@ -333,7 +342,7 @@
+     Voice V[NV];
+     uint8_t mask = 0xFF;
+     double u_vint = 0, u_vx = 0, u_spread = 1, u_tune = 0;
+-    int nvoices = NV_HW, uni_n = NV_HW; bool poly_uni = false, mono = false; std::vector<std::pair<int, int>> mono_held;
++    int nvoices = PRO8_FIXED_VOICES, uni_n = NV_HW; bool poly_uni = false, mono = false; std::vector<std::pair<int, int>> mono_held;
+     bool cal = true;
+     int rr = 0; uint32_t clock = 0;
+     double lfo_ph = 0, lfo_rand = 0, lfo_noise = 0, vib_ph = 0;
+--- a/dsp/p800_engine.cpp
++++ b/dsp/p800_engine.cpp
+@@ -251,12 +251,12 @@
+         v.m_warp = Memo2{};
+ #endif
+     }
+-    out_sr = s; sr = 2.0 * s; dt = 1.0 / sr;   // everything runs at 2x, decimated by a linear-phase FIR at the output
++    out_sr = s; sr = (kOneX ? 1.0 : 2.0) * s; dt = 1.0 / sr;   // 1x: no decimation; the voice path runs at the output rate
+ #ifdef PRO8_SP16
+     lfoNoiseRate = 1.0 - p800math::exp(-2 * PI * 40.0 * dt);
+     lfoNoiseScale = 0.36 / 0.577 / std::sqrt(lfoNoiseRate / (2 - lfoNoiseRate));
+     outputHighpass = 1.0 / (1.0 + 2 * PI * OUT_HP_HZ * dt);
+-    drift_a_step = p800math::exp(-128.0 * dt / DRIFT_TAU);
++    drift_a_step = p800math::exp(-(kOneX ? 64.0 : 128.0) * dt / DRIFT_TAU);
+     drift_b_step = DRIFT_C * std::sqrt(1 - drift_a_step * drift_a_step);
+     knob_step = 1.0 - p800math::exp(-16.0 * dt / 0.010);
+     update_voice_rates();
+@@ -1419,7 +1419,7 @@
+     auto shared = [&](int s, double& lfo, double& vib) {   // per-sample global modulation (LFO, vibrato, arpeggio, knob glide)
+ #ifdef PRO8_SP16
+         s = control_frame++;
+-        if ((s & 127) == 0) {
++        if ((s & (kOneX ? 63 : 127)) == 0) {
+             for (int i = 0; i < pool(); ++i) {
+                 auto& v = V[i];
+                 v.drift_a = drift_a_step * v.drift_a + drift_b_step * gauss(rng);
+@@ -1509,6 +1509,10 @@
+         { double o = bq_b0 * y + bq_z1; bq_z1 = flush_later(bq_b1 * y - bq_a1 * o + bq_z2); bq_z2 = flush_later(bq_b2 * y - bq_a2 * o); y = o; }
+         if (!std::isfinite(y)) { hp_x = hp_y = lp1_x = lp1_y = bq_z1 = bq_z2 = 0; y = 0; }
+ #ifdef PRO8_SP16
++        if (kOneX) {   // the voice path already runs at the output rate
++            out[s] = std::isfinite(y) ? static_cast<float>(y * gain) : 0.0f;
++            return;
++        }
+         dec_buf[dec_pos + DEC_HISTORY] = y;
+ #endif
+         dec_buf[dec_pos] = y;
+@@ -1536,7 +1540,11 @@
+ #endif
+         }
+     };
++#ifdef PRO8_SP16
++    const int N = std::max(nvoices, pool()), S = (kOneX ? 1 : 2) * n;
++#else
+     const int N = std::max(nvoices, pool()), S = 2 * n;
++#endif
+     int act[NV], na = 0;
+     const bool arpCanTrigger = arp_mode && !arp_held.empty();
+ #ifdef PRO8_SP16

@@ -188,6 +188,43 @@ package of its own (`cmake/Deck.cmake`). The build takes a deck checkout next to
 editing shared files; `tools/lint/check-deps.py` and `tools/lint/rt-lint.py` enforce the dependency rules between modules and the
 real-time rules of the audio thread.
 
+## Plug-in builds: PRO8 for low CPU
+
+[PRO8](https://github.com/hdslave/PRO8-SP16) is an eight-voice emulation of the Behringer PRO-800, ported to the
+SP-16 as a stereo CLAP instrument. On the unit it renders entirely inside one `process()` call, so its cost lands on a
+single Cortex-A9 core. The stock 1.1.4 build asks for about 209 % of a core with eight voices, which the unit cannot
+give it.
+
+The builds below are the same calibrated engine with the CPU-heavy parts reduced. They keep the sound, the 100
+factory patches and the panel, and they load as `Plugins/PRO8.clap` on the stick.
+
+| build | voices | oversampling | CPU, 4 notes | CPU, 8 notes |
+| --- | --- | --- | --- | --- |
+| PRO8 1.1.4 stock | 8 | 2x | ~111 % | ~209 % |
+| **PRO8 4v-1x** | **4** | **1x** | **~53 %** | ~54 % (voice stealing) |
+
+### PRO8 4v-1x
+
+A fixed build: four voices and 1x oversampling are compiled in, with no switches to set. Four notes use about half a
+core, so a PLUGIN track stays clean under a full mix.
+
+- **Voices:** 4. A fifth note steals the oldest voice, as the stock build does with a ninth.
+- **Oversampling:** 1x. The engine renders at the output rate and skips the 95-tap decimator, which halves the
+  per-voice cost. Level and envelope match the 2x build (within 0.02 dB); aliasing rises only on high notes with an
+  open filter — about 3–4 dB on the factory patches at C5–C7, still below −71 dBc.
+- **Effects** are unchanged: the BBD chorus, the tape / BBD / ping-pong delay and the plate / hall / cloud reverb.
+  They cost about 41 % of a core on top and do not depend on the note count, so switch them off in the FX banks when
+  you do not need them.
+
+Everything else is stock PRO8 1.1.4: the same engine calibration, the same 100 factory patches, the same 18-bank
+panel and the same preset library. The build also carries one source change that only makes calibration constants
+`constexpr` (the values are identical; the output is sample-for-sample the same).
+
+Verified with the sp16plugins conformance kit: 34/34 checks pass, the binary needs `GLIBC_2.4` (the unit's glibc is
+2.13), and it exports only `clap_entry`.
+
+Install: extract `PRO8-1.1.4-sp16-4v-1x.zip` at the root of the stick. It replaces `Plugins/PRO8.clap`.
+
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md), open an
