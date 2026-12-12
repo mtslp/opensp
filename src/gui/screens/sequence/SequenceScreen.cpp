@@ -864,13 +864,26 @@ private:
             return false;
         bool opened = false; // the press opened a popup
         if (! note)
-            if (const int n = StepGrid::stepAt(x, y); n > 0)
+        {
+            const int n = StepGrid::stepAt(x, y);
+            if (n > 0 && heldByTouch_ && copyFrom_ > 0 && n != copyFrom_)
+            {
+                // The held trigger + a press on another step: the copy lands there (the whole step, locks too).
+                host_->command({"seq.stepCopy", host_->state().selectedTrack - 1, copyFrom_, n});
+                copyFrom_ = 0;
+                heldByTouch_ = false;
+                touchStep_ = 0;
+                host_->state().stepHeld = 0; // the gesture is complete: the hold does not survive it
+                return true;
+            }
+            if (n > 0)
             {
                 touchStep_ = n;
                 touchAtMs_ = ctx.nowMs;
                 heldByTouch_ = false;
                 return true;
             }
+        }
         if (const int seg = segmentAt(note ? kTriggerTypeWide : kTriggerType, 3, x, y); seg >= 0)
             activate(0, seg);
         else if (! note && contains(kLength, x, y))
@@ -907,6 +920,8 @@ private:
         {
             heldByTouch_ = true;
             host_->state().stepHeld = touchStep_; // a long-press holds the step (sequence.md "Interactions")
+            if (view().cells[static_cast<std::size_t>((touchStep_ - 1) % core::kStepsPerBar)].kind != StepKind::Empty)
+                copyFrom_ = touchStep_; // a held trigger: a press on another step copies it (its locks too)
         }
     }
 
@@ -936,6 +951,7 @@ private:
     std::array<bool, kTargetColumns> pressLocked_ {};
     std::array<float, kTargetColumns> pressLock_ {};
     int touchStep_ = 0;
+    int copyFrom_ = 0; // the held trigger step (1-based, 0 = none): a press on another step copies it
     double touchAtMs_ = 0;
     bool heldByTouch_ = false;
     mutable std::array<std::array<char, 24>, kTargetColumns> columnText_ {};

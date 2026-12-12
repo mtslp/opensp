@@ -157,6 +157,31 @@ bool shiftSteps(edit::CommandBus& bus, TrackPattern at, int bar, int detents)
     return true;
 }
 
+bool copyStep(edit::CommandBus& bus, TrackPattern at, int fromStep, int toStep)
+{
+    if (fromStep < 0 || fromStep >= core::kStepsPerPattern || toStep < 0 || toStep >= core::kStepsPerPattern ||
+        fromStep == toStep)
+        return false;
+    const auto& now = patternOf(bus.project(), at);
+    const auto t = static_cast<std::uint8_t>(at.track & (core::kTracks - 1));
+    model::Pattern next = now;
+    // The target's own locks go: the copy replaces the whole step (a trigger with its locks, an empty one too).
+    std::erase_if(next.locks, [&](const model::StepLock& l) { return l.step == toStep && l.track == t; });
+    for (const auto& l : now.locks)
+        if (l.step == fromStep && l.track == t)
+        {
+            model::StepLock copy = l;
+            copy.step = static_cast<std::uint8_t>(toStep);
+            next.setLock(copy); // setLock keeps the sorted-by-(step, track, slot) order, no duplicates
+        }
+    next.cells[static_cast<std::size_t>(t)][static_cast<std::size_t>(toStep)] =
+        now.cells[static_cast<std::size_t>(t)][static_cast<std::size_t>(fromStep)];
+    if (next == now)
+        return false;
+    commit(bus, at, std::move(next), "STEP COPY", edit::Coalesce::Yes);
+    return true;
+}
+
 bool setTrackLength(edit::CommandBus& bus, TrackPattern at, int steps)
 {
     const auto& now = patternOf(bus.project(), at);

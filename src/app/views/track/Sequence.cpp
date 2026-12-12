@@ -219,6 +219,12 @@ void registerSequence(UiRouter& r, Shared& sh)
     r.addCommand("seq.stepNote", [part](const gui::UiCommand& c) {
         return domain::stepNote(part->sh.bus(), part->at(c.a), std::clamp(c.b, 0, core::kStepsPerPattern - 1));
     });
+    // The screen's hold-a-trigger press-another: b = the held step, c = the copy's step (1-based; 0 = none).
+    r.addCommand("seq.stepCopy", [part](const gui::UiCommand& c) {
+        if (c.b < 1 || c.b > core::kStepsPerPattern || c.c < 1 || c.c > core::kStepsPerPattern)
+            return false;
+        return domain::copyStep(part->sh.bus(), part->at(c.a), c.b - 1, c.c - 1);
+    });
     r.addCommand("seq.noteRemove", [part](const gui::UiCommand& c) {
         domain::removeNote(part->sh.bus(), part->at(c.a), c.b);
         return true;

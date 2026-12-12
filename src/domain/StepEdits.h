@@ -50,6 +50,9 @@ int countTriggers(const model::Pattern&, int track, std::uint64_t steps) noexcep
 
 // False when nothing changed (no command was executed).
 bool shiftSteps(edit::CommandBus&, TrackPattern, int bar, int detents);
+// The step's trigger and locks copied to another step of the same track (the screen's hold-a-trigger press-another):
+// the target's own locks are replaced by the copies. False when nothing changed (same step, both empty, out of range).
+bool copyStep(edit::CommandBus&, TrackPattern, int fromStep, int toStep);
 // TRACK LENGTH: the track's own length in the pattern, 1–64 steps; 0 or the pattern's length = follow
 // the pattern (stored as 0). Non-destructive:
 // the cells past it are kept (a longer length brings them back). False when nothing changed.
