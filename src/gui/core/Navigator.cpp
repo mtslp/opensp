@@ -72,11 +72,16 @@ void Navigator::back()
 
 void Navigator::home()
 {
-    backTarget_ = {};
     if (presenter_ != nullptr)
         presenter_->dismissAll();
     if (const auto* root = resolve(kRoot); root != nullptr && root != current_)
+    {
+        // BACK after HOME returns to the screen HOME was pressed on — once; the next BACK climbs as usual.
+        backTarget_ = current_->id;
         setCurrent(root, 0);
+    }
+    else
+        backTarget_ = {};
 }
 
 const ScreenSpec& Navigator::current() const

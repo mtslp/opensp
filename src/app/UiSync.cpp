@@ -22,6 +22,19 @@ std::string_view fileName(std::string_view path) noexcept
         path.remove_prefix(slash + 1);
     return path;
 }
+
+// A plugin id in the cell's name position ("com.hdslave.reverie" -> "reverie"): the tail after the last '.' or ':'
+// (the store keeps the friendly name in `plugin.name` when it has one).
+std::string_view pluginCellName(const model::PluginInstrument& plugin) noexcept
+{
+    if (! plugin.name.empty())
+        return plugin.name;
+    std::string_view id = plugin.id;
+    const auto tail = id.find_last_of(".:");
+    if (tail != std::string_view::npos)
+        id.remove_prefix(tail + 1);
+    return id;
+}
 } // namespace
 
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
@@ -49,7 +62,8 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         {
             s.hasContent = true;
             s.name = x.name;
-            s.sampleName = {};
+            // A PLUGIN track's cell shows the plug-in where a sample track shows its sample (home.md).
+            s.sampleName = x.type == model::TrackType::Plugin ? pluginCellName(x.plugin) : std::string_view {};
             s.stretchBadge = {};
             s.loopGlyph = {};
             continue;
