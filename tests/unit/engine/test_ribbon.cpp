@@ -404,6 +404,45 @@ TEST_CASE("ribbon.repeat: hits sit on the 1/4 … 1/32 transport grid sample-acc
         }
 }
 
+TEST_CASE("ribbon.repeat: the pads' pressure events (the router's stream) set the repeats' velocity", "[ribbon]")
+{
+    // The pressure reaches the ribbon as NoteKind::Pressure in the router's block stream (aftertouch): the repeats
+    // of that track take it as their velocity without a new strike (the real path, not the direct API).
+    auto r = makeRibbon();
+    r.setMode(Mode::Repeat);
+    press(r, 0, true, 100);
+    for (int i = 0; i < 100; ++i)
+    {
+        Hits h;
+        r.collect(block(i, 120.0, false), h);
+        idle(r);
+    }
+    r.onStrip(40, true); // 1/8 at 120 BPM
+    NoteEvent pressure {};
+    pressure.track = 0;
+    pressure.kind = NoteKind::Pressure;
+    pressure.source = NoteSource::Pad;
+    pressure.value = 40.0f / 127.0f;
+    std::vector<int> velocities;
+    for (long n = 0; n < 1200; ++n)
+    {
+        if (n == 400) // two repeats already played at the strike's velocity
+            r.observe(std::span<const NoteEvent>(&pressure, 1), {}); // the pad pressed harder
+        Hits h;
+        r.collect(block(n, 120.0, false), h);
+        idle(r);
+        for (const auto& e : h.events)
+            velocities.push_back(e.velocity);
+    }
+    REQUIRE(velocities.size() >= 5);
+    CHECK(velocities.front() == 100); // before the pressure event: the strike's velocity
+    CHECK(velocities.back() == 40);   // after it: every repeat follows the pad
+    const auto first40 = std::find(velocities.begin(), velocities.end(), 40);
+    REQUIRE(first40 != velocities.end()); // the pressure took over
+    for (std::size_t i = 0; i < velocities.size(); ++i)
+        CHECK(velocities[i] == (i < static_cast<std::size_t>(first40 - velocities.begin()) ? 100 : 40)); // one drop, then it stays
+}
+
 TEST_CASE("ribbon.repeat: stopped, it free-runs from the touch; pressure sets the volume; release stops", "[ribbon]")
 {
     auto r = makeRibbon();

@@ -344,6 +344,12 @@ void Ribbon::observe(std::span<const notes::NoteEvent> events, const notes::PadS
             pressure_[t] = -1;
             sincePress_[t] = static_cast<double>(kBlockFrames - e.frame); // at the end of this block
         }
+        else if (e.kind == notes::NoteKind::Pressure)
+        {
+            // The held pad's live pressure: every repeat of that track takes it as its velocity (the repeats play
+            // louder and quieter as the pad is pressed — RIB-003's "as played").
+            onPressure(e.track, static_cast<int>(e.value * 127.0f + 0.5f));
+        }
         else if (e.kind == notes::NoteKind::Off && heldCount_[t] > 0)
             --heldCount_[t];
     }
