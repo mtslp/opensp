@@ -91,16 +91,31 @@ public:
     // Step 5's timing (BlockBuffers::timing; the current pattern's pass length in quarters): the grid REPEAT follows
     // while running. Never called (tests): the plain PPQ grid from 0.
     void setGrid(double patternStartPpq, double lengthQuarters, bool boundary, double boundaryPpq, bool preCount) noexcept;
+    // PAD QUANTIZE: a live pad press plays on its grid while the transport runs (quantize play). OFF = never.
+    void setPlayQuantize(model::QuantizeUnit unit) noexcept { playQuant_ = unit; }
     // Step 6, before collect: with REPEAT engaged and the transport running, takes this block's pad presses out of the
     // router (Router: NoteRouter's takePending) — each one's first note becomes its track's next grid hit.
     template <class Router>
     void quantizePadHits(const BlockContext& ctx, Router& router) noexcept
     {
-        if (! quantizing(ctx))
+        if (quantizing(ctx)) // REPEAT engaged: the zone's own grid takes the presses
+        {
+            router.takePending([&](const notes::NoteEvent& e) {
+                if (e.source != notes::NoteSource::Pad || e.kind != notes::NoteKind::On || e.track >= kTracks)
+                    return false;
+                deferPress(e);
+                return true;
+            });
+            return;
+        }
+        // PAD QUANTIZE while playing: a live press does not sound at once — its note lands on the setting's grid
+        // line (the stock's quantize play: finger drumming stays on the grid).
+        if (playQuant_ == model::QuantizeUnit::Off || ! ctx.playing || ctx.ppqEnd <= ctx.ppqStart)
             return;
         router.takePending([&](const notes::NoteEvent& e) {
             if (e.source != notes::NoteSource::Pad || e.kind != notes::NoteKind::On || e.track >= kTracks)
                 return false;
+            lastQuarters_ = playQuantQuarters(ctx);
             deferPress(e);
             return true;
         });
@@ -154,6 +169,7 @@ private:
     int wanted(std::array<Out, kMaxOut>& out) const noexcept;
     void changed() noexcept { dirty_ = true; }
     bool quantizing(const BlockContext&) const noexcept;
+    double playQuantQuarters(const BlockContext& ctx) const noexcept; // the PAD QUANTIZE grid, in quarters
     void deferPress(const notes::NoteEvent&) noexcept;
     double gridAfter(double ppq, double quarters) const noexcept;  // the first grid line ≥ ppq
     void releaseAll() noexcept; // HOLD off / mode change: nothing latched, nothing sticky
@@ -190,6 +206,7 @@ private:
     bool gridBoundary_ = false, gridPreCount_ = false;
     double boundaryPpq_ = 0.0;
     double lastQuarters_ = 1.0;         // the rate of the last engaged block (a deferred press after the release)
+    model::QuantizeUnit playQuant_ = model::QuantizeUnit::Step; // PAD QUANTIZE (SEQ-042: default 1/16)
     std::uint16_t deferred_ = 0;        // quantised presses whose first note is still to come
     // The SLICE pad's slice of a quantised press (its lock bank lasts two blocks): the track's repeats carry it.
     static constexpr int kSliceSlot = static_cast<int>(model::LockSlot::Slice);

@@ -404,6 +404,56 @@ TEST_CASE("ribbon.repeat: hits sit on the 1/4 … 1/32 transport grid sample-acc
         }
 }
 
+TEST_CASE("ribbon.quantize: PAD QUANTIZE on, a live press sounds on its grid line, not at once", "[ribbon]")
+{
+    auto r = makeRibbon();
+    r.setPlayQuantize(model::QuantizeUnit::Step); // 1/16 = 0.25 q = 5512.5 frames at 120 BPM
+    std::vector<std::pair<long, NoteEvent>> hits;
+    for (long n = 0; n < 1100; ++n)
+    {
+        const auto ctx = block(n, 120.0, true);
+        Pending router;
+        if (n == 100) // pressed mid-step
+            router.events.push_back(padEvent(4, true, 90));
+        r.quantizePadHits(ctx, router);
+        if (n == 100)
+            CHECK(router.events.empty()); // the press does not sound itself: its note lands on the line
+        Hits h;
+        r.collect(ctx, h);
+        idle(r);
+        for (const auto& e : h.events)
+            hits.emplace_back(n, e);
+    }
+    REQUIRE(hits.size() == 1); // quantize play: one note, on the line (not the repeat's series)
+    CHECK(at(hits[0].first, hits[0].second) == 11025); // the next 1/16 line after the press (frame 6400)
+    CHECK(hits[0].second.track == 4);
+    CHECK(hits[0].second.source == NoteSource::Repeat);
+    CHECK(hits[0].second.velocity == 90);
+}
+
+TEST_CASE("ribbon.quantize: OFF passes the press through to sound at once", "[ribbon]")
+{
+    auto r = makeRibbon();
+    r.setPlayQuantize(model::QuantizeUnit::Off);
+    for (long n = 0; n < 300; ++n)
+    {
+        const auto ctx = block(n, 120.0, true);
+        Pending router;
+        if (n == 100)
+            router.events.push_back(padEvent(4, true, 90));
+        r.quantizePadHits(ctx, router);
+        if (n == 100)
+        {
+            CHECK(router.events.size() == 1); // the press passes: it sounds now
+            CHECK(router.events[0].kind == NoteKind::On);
+        }
+        Hits h;
+        r.collect(ctx, h);
+        idle(r);
+        CHECK(h.events.empty()); // the ribbon adds nothing
+    }
+}
+
 TEST_CASE("ribbon.repeat: the pads' pressure events (the router's stream) set the repeats' velocity", "[ribbon]")
 {
     // The pressure reaches the ribbon as NoteKind::Pressure in the router's block stream (aftertouch): the repeats

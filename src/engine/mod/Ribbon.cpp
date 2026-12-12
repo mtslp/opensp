@@ -131,6 +131,20 @@ void Ribbon::onStrip(int position, bool contact) noexcept
     position_ = p;
 }
 
+double Ribbon::playQuantQuarters(const BlockContext& ctx) const noexcept
+{
+    switch (playQuant_)
+    {
+        case model::QuantizeUnit::Step: return 0.25;  // 1/16
+        case model::QuantizeUnit::Beat: return 1.0;
+        case model::QuantizeUnit::Bar: return 4.0;
+        case model::QuantizeUnit::Pattern:
+            return ctx.ppqEnd > ctx.ppqStart ? ctx.ppqEnd - ctx.ppqStart : 4.0;
+        case model::QuantizeUnit::Off: break;
+    }
+    return 0.0;
+}
+
 void Ribbon::onPressure(int track, int pressure) noexcept
 {
     if (track < 0 || track >= kTracks)

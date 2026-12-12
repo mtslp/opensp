@@ -211,8 +211,9 @@ bool applyParam(Engine& e, ParamId id, core::Scope scope, float v) noexcept
         case ParamId::ProjectPatternQuantize:
             e.switcher().setUnit(static_cast<seq::SwitchUnit>(clampTo<int>(v, 0, 4)));
             return true;
-        case ParamId::ProjectPadQuantize: // the record QUANTIZE of live hits (SEQ-042)
+        case ParamId::ProjectPadQuantize: // the record QUANTIZE of live hits (SEQ-042); the same grid quantizes play
             e.sequencer().setRecordQuantize(static_cast<model::QuantizeUnit>(clampTo<int>(v, 0, 4)));
+            e.ribbon().setPlayQuantize(static_cast<model::QuantizeUnit>(clampTo<int>(v, 0, 4)));
             return true;
         case ParamId::ProjectPadStartsSequence: e.sequencer().setPadStartsSequence(on(v)); return true;
         case ParamId::ProjectPlayArrangement: e.arranger().setSongMode(on(v)); return true;
