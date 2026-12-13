@@ -67,6 +67,7 @@ private:
     gui::BodyRegistry bodies_;
     gui::PopupRegistry popups_;
     int pattern_ = 0;
+    double nowMs_ = 0; // the last frame's clock (the p-lock capture's pad-hold age)
     SettingsValues settings_;
     AppContext context_;
     UiRouter router_;

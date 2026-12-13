@@ -13,6 +13,7 @@
 #include "gui/core/Touch.h"
 #include "gui/popups/InputSourcesView.h"
 #include "gui/screens/Screens.h"
+#include "params/Params.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -152,6 +153,26 @@ GuiHost::GuiHost(edit::CommandBus& bus, EngineHost* engine, std::string atlasDir
     shell_ = std::make_unique<gui::Shell>(std::move(cfg));
     context_.host = shell_.get();
     surface_ = std::make_unique<SurfaceHost>(*shell_, bus, engine, context_.settings, context_.platform);
+    // The p-lock capture (SEQ-013, freesp16 extra): a knob turned over a held pad locks onto the hit's recorded
+    // step. The recorder keeps the hit's step while its pass runs; the pad's hold is approximated by the last
+    // hit's age — kHoldMs is over the ≥ 2 s the stock keeps a trigger for, under the next trigger.
+    router_.setPlockStep([this](std::string_view key, std::uint16_t gui)
+    {
+        constexpr double kHoldMs = 4000;
+        const auto* p = params::find(key);
+        if (p == nullptr || ! p->lockSlot)
+            return 0;
+        const core::SceneIndex scene {(gui >> 4) & (core::kScenes - 1)};
+        const core::TrackIndex track {gui & (core::kTracks - 1)};
+        const auto& recorder = surface_->recorder();
+        if (! recorder.passOpen())
+            return 0;
+        const auto held = recorder.heldHit(track.value());
+        if (held.step < 1 || held.scene != scene.value())
+            return 0;
+        const double hit = surface_->router().pads().lastTrackHitMs(track.value());
+        return hit < 0.0 || nowMs_ - hit > kHoldMs ? 0 : held.step;
+    });
     // The touch strip's mode is the physical UI's (its Performer); the screens that set it go through these.
     context_.stripMode = [this] { return surface_->performer().stripMode(); };
     context_.setStripMode = [this](int mode) { surface_->performer().setStripMode(mode); };
@@ -263,6 +284,7 @@ bool GuiHost::ensureRenderer(hal::RenderSurface& surface, std::string& error)
 
 bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
 {
+    nowMs_ = nowMs;
     auto& state = shell_->state();
     engine::UiFeed feed {};
     const bool live = engine_ != nullptr;

@@ -51,6 +51,7 @@ bool Recorder::onEvent(const engine::EngineEvent& e, int scene, int pattern)
     begin();
     if (e.kind == Kind::ErasedStep)
     {
+        held_[static_cast<std::size_t>(t.value())] = {}; // the pad's hit is gone: nothing to lock onto
         model::StepCell cell = bus_.project().scenes[static_cast<std::size_t>(s.value())]
                                    .patterns[static_cast<std::size_t>(p.value())]
                                    .cells[static_cast<std::size_t>(t.value())][static_cast<std::size_t>(step)];
@@ -92,6 +93,8 @@ bool Recorder::onEvent(const engine::EngineEvent& e, int scene, int pattern)
         const double v = params::forLock(model::LockSlot::Slice)->clamp(e.slice);
         bus_.execute(std::make_unique<edit::SetStepLock>(at, model::LockSlot::Slice, edit::SetStepLock::Lock {v}));
     }
+    // The hit's pad is down: the knob turned over it locks onto this step (heldHit(), the p-lock capture).
+    held_[static_cast<std::size_t>(t.value())] = {s.value(), p.value(), step + 1};
     ++recorded_;
     return true;
 }
@@ -102,6 +105,7 @@ bool Recorder::onEvent(const engine::EngineEvent& e, int scene, int pattern)
 // Overdub (v1): a note of the same pitch within a 1/32 replaces the earlier one. One command: the note and its grid.
 bool Recorder::onNote(const engine::EngineEvent& e, int scene, int pattern)
 {
+    held_[static_cast<std::size_t>(e.track % core::kTracks)] = {}; // the note's own record closes the pad's hold
     if (e.scene >= 0 && e.pattern >= 0)
     {
         scene = e.scene;
@@ -137,12 +141,14 @@ void Recorder::update(bool armed, bool running)
     if (! bus_.inGroup())
     {
         open_ = false; // closed elsewhere (SHIFT + REC's undo ends it first)
+        held_.fill({});
         return;
     }
     if (! armed || ! running)
     {
         bus_.endGroup();
         open_ = false;
+        held_.fill({});
     }
 }
 } // namespace domain

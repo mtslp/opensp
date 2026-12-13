@@ -86,6 +86,10 @@ void UiRouter::Values::set(std::string_view key, std::uint16_t scope, float valu
 {
     if (auto* s = find(key))
         s->set(key, scope, value);
+    if (plockStep != nullptr) // the knob turned over a held pad: the value locks onto the hit's step too
+        if (const int step = plockStep(key, scope); step > 0)
+            if (auto* s = find(key))
+                s->setLock(key, scope, step, value);
 }
 
 bool UiRouter::Values::lockOf(std::string_view key, std::uint16_t scope, int step, float& value) const

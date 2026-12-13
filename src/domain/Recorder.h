@@ -14,6 +14,9 @@
 // Message thread only.
 #pragma once
 
+#include "core/Limits.h"
+
+#include <array>
 #include <cstdint>
 
 namespace edit
@@ -44,11 +47,25 @@ public:
     std::uint64_t recorded() const noexcept { return recorded_; }
     std::uint64_t erased() const noexcept { return erased_; }
 
+    // A live hit's recorded step while its pad is still down (the p-lock capture's anchor, freesp16 extra): the
+    // knob turned over a held pad locks onto this step. One slot per track — the last press wins; the note's
+    // end (RecordedNote), an erased step or the pass's close clears it.
+    struct HeldHit
+    {
+        int scene = 0, pattern = 0, step = 0; // 1-based step, 0 = no held hit
+    };
+    HeldHit heldHit(int track) const noexcept
+    {
+        const auto at = static_cast<std::size_t>(track & (core::kTracks - 1));
+        return held_[at];
+    }
+
 private:
     void begin();
 
     edit::CommandBus& bus_;
     bool open_ = false;
     std::uint64_t recorded_ = 0, erased_ = 0;
+    std::array<HeldHit, core::kTracks> held_ {};
 };
 } // namespace domain

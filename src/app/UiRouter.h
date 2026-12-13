@@ -101,6 +101,8 @@ public:
     //                              asked in registration order after the prefix layers.
     void addValues(std::string_view prefix, gui::ParamSource* source);
     void addValues(gui::ParamSource* layer) { values_.owned.push_back(layer); }
+    // The p-lock capture's probe (Values::plockStep): answers the held pad hit's 1-based step, 0 = none.
+    template <class F> void setPlockStep(F f) { values_.plockStep = std::move(f); }
     // The layers as one ParamSource whose unknown keys go to `fallback` (null: unknown).
     gui::ParamSource& values() noexcept { return values_; }
     void setValuesFallback(gui::ParamSource* f) noexcept { values_.fallback = f; }
@@ -125,6 +127,10 @@ private:
         void setLock(std::string_view key, std::uint16_t scope, int step, float value) override;
         bool columnDisabled(std::string_view key, std::uint16_t scope) const override;
         gui::ParamSource* find(std::string_view key) const;
+        // The p-lock capture (SEQ-013, freesp16 extra): a knob turned over a held pad locks the value onto the
+        // hit's recorded step (the stock's p-lock). `plockStep` answers the hit's 1-based step, 0 when no pad of
+        // the scope's track is held or recording is not running; unset = the feature is off.
+        std::function<int(std::string_view key, std::uint16_t scope)> plockStep;
         std::vector<std::pair<std::string, gui::ParamSource*>> layers; // longest prefix first
         std::vector<gui::ParamSource*> owned;                          // by spec(), in registration order
         gui::ParamSource* fallback = nullptr;
