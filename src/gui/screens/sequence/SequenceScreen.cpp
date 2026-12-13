@@ -920,7 +920,7 @@ private:
         {
             heldByTouch_ = true;
             host_->state().stepHeld = touchStep_; // a long-press holds the step (sequence.md "Interactions")
-            if (view().cells[static_cast<std::size_t>((touchStep_ - 1) % core::kStepsPerBar)].kind != StepKind::Empty)
+            if (view().cells[static_cast<std::size_t>((touchStep_ - 1) % kStepsPerBar)].kind != StepKind::Empty)
                 copyFrom_ = touchStep_; // a held trigger: a press on another step copies it (its locks too)
         }
     }
